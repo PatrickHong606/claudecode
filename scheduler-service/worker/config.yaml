@@ -1,0 +1,49 @@
+# Worker Agent Configuration
+# Each worker machine gets its own copy of this file.
+# Changes can be made via PATCH /config/modules/{module_name} (remote)
+# or by editing this file and restarting the container.
+
+worker_id: "worker-node-1"          # Must be unique across all workers
+enabled: true
+api_key: "change-me-in-production"  # Used to secure /config/* endpoints
+api_base_url: "http://worker-node-1:8001"  # How the dispatcher reaches this worker
+
+capacity:
+  max_concurrent_tasks: 3           # Total parallel tasks across all modules
+
+modules:
+  pdf_cleaner:
+    enabled: true
+    adapter_type: "async"           # async | sync
+    endpoint: "http://localhost:8100"
+    timeout_seconds: 300
+    max_concurrent: 2               # Max parallel pdf jobs on this machine
+    paths:
+      health: "/health"
+      submit: "/jobs"
+      status: "/jobs/{job_id}"
+      cancel: "/jobs/{job_id}"
+
+  docx_cleaner:
+    enabled: false                  # This machine doesn't have the service
+    adapter_type: "async"
+    endpoint: "http://localhost:8101"
+    timeout_seconds: 180
+    max_concurrent: 1
+    paths:
+      health: "/health"
+      submit: "/jobs"
+      status: "/jobs/{job_id}"
+      cancel: "/jobs/{job_id}"
+
+  html_cleaner:
+    enabled: true
+    adapter_type: "sync"            # This service only has a blocking endpoint
+    endpoint: "http://localhost:8102"
+    timeout_seconds: 120
+    max_concurrent: 1
+    paths:
+      health: "/health"
+      submit: "/process"            # Different path for this service
+      status: "/process/{job_id}"
+      cancel: "/process/{job_id}/abort"
