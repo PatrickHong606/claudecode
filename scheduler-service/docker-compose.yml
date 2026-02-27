@@ -1,0 +1,72 @@
+version: "3.9"
+
+# NOTE: Workers are typically deployed on separate physical machines.
+# This compose file is for LOCAL DEVELOPMENT only.
+# In production, deploy worker containers directly on each target machine
+# and point DISPATCHER_URL to the shared dispatcher host.
+
+x-common-env: &common-env
+  DATABASE_URL: "mssql+aioodbc://sa:${MSSQL_SA_PASSWORD}@mssql:1433/scheduler?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+
+services:
+  # ── Infrastructure ──────────────────────────────────────────────────────────
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "${MSSQL_SA_PASSWORD}"
+      MSSQL_DB: "scheduler"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "${MSSQL_SA_PASSWORD}" -Q "SELECT 1" -No
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Services ────────────────────────────────────────────────────────────────
+  scheduler-api:
+    build:
+      context: .
+      dockerfile: scheduler-api/Dockerfile
+    environment:
+      <<: *common-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: dispatcher/Dockerfile
+    environment:
+      <<: *common-env
+    ports:
+      - "8001:8001"
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  # ── Worker (dev only: single instance) ─────────────────────────────────────
+  worker-1:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment:
+      <<: *common-env
+      DISPATCHER_URL: "http://dispatcher:8001"
+    volumes:
+      # Mount machine-specific config
+      - ./worker/config.yaml:/app/worker/config.yaml:ro
+    ports:
+      - "8002:8002"
+    # network_mode: host   # Uncomment in production so worker can reach localhost services
+    depends_on:
+      - dispatcher
+
+volumes:
+  mssql_data:
